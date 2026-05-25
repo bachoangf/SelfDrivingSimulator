@@ -698,9 +698,15 @@ class Car {
 
                         if (leftDistance > 0 && rightDistance > 0
                                 && roadWidth >= this.data.getWidth() + 2 && roadWidth <= 130) {
-                            double desiredRightDistance = this.data.getWidth() / 2.0 + 4.0;
-                            if (desiredRightDistance > roadWidth * 0.60)
-                                desiredRightDistance = roadWidth * 0.60;
+                            double curveExtra = 0.0;
+                            if (candidateFrontInfo.obstableDistance > 0
+                                    && candidateFrontInfo.obstableDistance < 120.0)
+                                curveExtra = (120.0 - candidateFrontInfo.obstableDistance) / 120.0 * 8.0;
+                            if (Math.abs(delta) > 10)
+                                curveExtra = Math.max(curveExtra, Math.abs(delta) * 0.18);
+                            double desiredRightDistance = this.data.getWidth() / 2.0 + 4.0 + curveExtra;
+                            if (desiredRightDistance > roadWidth * 0.70)
+                                desiredRightDistance = roadWidth * 0.70;
                             double rightEdgeError = rightDistance - desiredRightDistance;
                             score -= Math.abs(rightEdgeError) * 7.0;
                             if (rightDistance < desiredRightDistance)
@@ -737,25 +743,30 @@ class Car {
                 if (!inIntersection && leftLocInfo.obstableDistance > 0 && rightLocInfo.obstableDistance > 0) {
                     int roadWidth = leftLocInfo.obstableDistance + rightLocInfo.obstableDistance;
                     if (roadWidth >= this.data.getWidth() + 2 && roadWidth <= 130) {
-                        double desiredRightDistance = this.data.getWidth() / 2.0 + 4.0;
-                        if (desiredRightDistance > roadWidth * 0.60)
-                            desiredRightDistance = roadWidth * 0.60;
+                        double curveExtra = 0.0;
+                        if (frontLocInfo.obstableDistance > 0 && frontLocInfo.obstableDistance < 120.0)
+                            curveExtra = (120.0 - frontLocInfo.obstableDistance) / 120.0 * 8.0;
+                        double desiredRightDistance = this.data.getWidth() / 2.0 + 4.0 + curveExtra;
+                        if (desiredRightDistance > roadWidth * 0.70)
+                            desiredRightDistance = roadWidth * 0.70;
                         double rightEdgeError = rightLocInfo.obstableDistance - desiredRightDistance;
-                        double laneCorrection = rightEdgeError / desiredRightDistance * 3.0;
-                        if (laneCorrection > 3.0)
-                            laneCorrection = 3.0;
-                        else if (laneCorrection < -3.0)
-                            laneCorrection = -3.0;
+                        double laneCorrection = rightEdgeError / desiredRightDistance * (curveExtra > 0.0 ? 4.0 : 3.0);
+                        double maxCorrection = curveExtra > 0.0 ? 4.0 : 3.0;
+                        if (laneCorrection > maxCorrection)
+                            laneCorrection = maxCorrection;
+                        else if (laneCorrection < -maxCorrection)
+                            laneCorrection = -maxCorrection;
                         newHeading += laneCorrection;
                     }
                 }
 
                 if (!inIntersection && frontLocInfo.obstableDistance > 0
-                        && frontLocInfo.obstableDistance < carLength + 8)
-                    targetSpeed = Math.min(targetSpeed, 45.0);
-                if (!inIntersection && rightLocInfo.obstableDistance > 0
-                        && rightLocInfo.obstableDistance < this.data.getWidth() / 2.0 - 2.0)
-                    targetSpeed = Math.min(targetSpeed, 45.0);
+                        && frontLocInfo.obstableDistance < carLength + 8) {
+                    if (frontLocInfo.obstableDistance < carLength * 0.75)
+                        targetSpeed = Math.min(targetSpeed, 45.0);
+                    else
+                        targetSpeed = Math.min(targetSpeed, 60.0);
+                }
             }
 
             int approachType = -1;
