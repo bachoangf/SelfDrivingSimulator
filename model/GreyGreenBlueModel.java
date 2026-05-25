@@ -644,6 +644,7 @@ class Car {
 
             newHeading = heading;
             double targetSpeed = 80.0;
+            double distanceScale = 0.25;
 
             frontLocInfo = this.model.locInfo(x, y, heading);
             leftLocInfo = this.model.locInfo(x, y, heading - 90);
@@ -772,6 +773,11 @@ class Car {
             int approachType = -1;
             int distanceToSignal = Integer.MAX_VALUE;
             TrafficLightSystem signalTLS = frontLocInfo.tls;
+            double normalizedHeading = heading;
+            if (normalizedHeading >= 360)
+                normalizedHeading -= 360;
+            else if (normalizedHeading < 0)
+                normalizedHeading += 360;
             if (!inIntersection) {
                 if (frontLocInfo.curType >= GreyGreenBlueModel.TYPE_APPROACH_0
                         && frontLocInfo.curType <= GreyGreenBlueModel.TYPE_APPROACH_7) {
@@ -780,7 +786,7 @@ class Car {
                 } else if (frontLocInfo.nextType >= GreyGreenBlueModel.TYPE_APPROACH_0
                         && frontLocInfo.nextType <= GreyGreenBlueModel.TYPE_APPROACH_7
                         && frontLocInfo.nextTypeDistance >= 0
-                        && frontLocInfo.nextTypeDistance < carLength + 90) {
+                        && frontLocInfo.nextTypeDistance < carLength + 90.0 * distanceScale) {
                     approachType = frontLocInfo.nextType;
                     distanceToSignal = frontLocInfo.nextTypeDistance;
                 }
@@ -789,10 +795,16 @@ class Car {
             if (approachType != -1 && signalTLS != null) {
                 int signalGroup = -1;
                 if (approachType == GreyGreenBlueModel.TYPE_APPROACH_0
-                        || approachType == GreyGreenBlueModel.TYPE_APPROACH_4)
+                        && (normalizedHeading <= 70 || normalizedHeading >= 290))
+                    signalGroup = 0;
+                else if (approachType == GreyGreenBlueModel.TYPE_APPROACH_4
+                        && normalizedHeading >= 110 && normalizedHeading <= 250)
                     signalGroup = 0;
                 else if (approachType == GreyGreenBlueModel.TYPE_APPROACH_3
-                        || approachType == GreyGreenBlueModel.TYPE_APPROACH_6)
+                        && normalizedHeading >= 20 && normalizedHeading <= 160)
+                    signalGroup = 1;
+                else if (approachType == GreyGreenBlueModel.TYPE_APPROACH_6
+                        && normalizedHeading >= 200 && normalizedHeading <= 340)
                     signalGroup = 1;
 
                 if (signalGroup != -1) {
@@ -806,21 +818,64 @@ class Car {
 
                     if (redForThisLane) {
                         double stopDistance = distanceToSignal;
-                        if (stopDistance <= carLength + 18.0)
+                        double redStopBuffer = 18.0 * distanceScale;
+                        double redSlowBuffer = 80.0 * distanceScale;
+                        if (stopDistance <= carLength + redStopBuffer)
                             targetSpeed = 0.0;
-                        else if (stopDistance < carLength + 80.0)
-                            targetSpeed = Math.min(targetSpeed, Math.max(35.0, (stopDistance - carLength - 18.0) * 1.2));
+                        else if (stopDistance < carLength + redSlowBuffer)
+                            targetSpeed = Math.min(targetSpeed,
+                                    Math.max(35.0, (stopDistance - carLength - redStopBuffer) * 1.2));
                     }
                 }
             }
 
-            double frontCarDistance = this.model.frontCarDistance(this, 90.0, 35);
-            if (frontCarDistance >= 0) {
-                double stopDistance = carLength + 12.0;
-                if (frontCarDistance <= stopDistance + 5.0)
+            List<CarData> carsData = this.model.getCarsData();
+            double radiansForCarFollowing = Math.toRadians(heading);
+            double forwardX = Math.cos(radiansForCarFollowing);
+            double forwardY = Math.sin(radiansForCarFollowing);
+            double rightX = -Math.sin(radiansForCarFollowing);
+            double rightY = Math.cos(radiansForCarFollowing);
+            double closestFrontDistance = -1.0;
+            double closestStopDistance = 0.0;
+            for (CarData otherData : carsData) {
+                if (otherData == this.data)
+                    continue;
+
+                double dx = otherData.getX() - x;
+                double dy = otherData.getY() - y;
+                double longitudinalDistance = dx * forwardX + dy * forwardY;
+                if (longitudinalDistance <= 0.0 || longitudinalDistance > 140.0)
+                    continue;
+
+                double lateralDistance = Math.abs(dx * rightX + dy * rightY);
+                double lateralLimit = (this.data.getWidth() + otherData.getWidth()) / 2.0 + 14.0
+                        + longitudinalDistance * 0.16;
+                if (lateralDistance > lateralLimit)
+                    continue;
+
+                double headingDiff = heading - otherData.getHeading();
+                if (headingDiff < 0)
+                    headingDiff = -headingDiff;
+                if (headingDiff > 180)
+                    headingDiff = 360 - headingDiff;
+                if (headingDiff > 135)
+                    continue;
+
+                double stopDistance = (carLength + otherData.getLength()) / 2.0 + 24.0 * distanceScale;
+                if (closestFrontDistance < 0.0 || longitudinalDistance < closestFrontDistance) {
+                    closestFrontDistance = longitudinalDistance;
+                    closestStopDistance = stopDistance;
+                }
+            }
+
+            if (closestFrontDistance >= 0.0) {
+                double followHardStopBuffer = 6.0 * distanceScale;
+                double followSlowBuffer = 90.0 * distanceScale;
+                if (closestFrontDistance <= closestStopDistance + followHardStopBuffer)
                     targetSpeed = 0.0;
-                else if (frontCarDistance < stopDistance + 45.0)
-                    targetSpeed = Math.min(targetSpeed, Math.max(35.0, (frontCarDistance - stopDistance - 5.0) * 1.2));
+                else if (closestFrontDistance < closestStopDistance + followSlowBuffer)
+                    targetSpeed = Math.min(targetSpeed,
+                            Math.max(15.0, (closestFrontDistance - closestStopDistance - followHardStopBuffer) * 1.1));
             }
 
             boolean thisNearIntersection = inIntersection
@@ -833,7 +888,6 @@ class Car {
                             && frontLocInfo.nextTypeDistance < carLength + 45);
 
             if (thisNearIntersection) {
-                List<CarData> carsData = this.model.getCarsData();
                 for (CarData otherData : carsData) {
                     if (otherData == this.data)
                         continue;
